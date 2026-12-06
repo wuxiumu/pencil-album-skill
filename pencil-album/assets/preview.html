@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4ece2;color:#49362b;font-family:system-ui,sans-serif}main{max-width:1120px;margin:auto;padding:24px clamp(12px,4vw,46px)}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:14px}h1{margin:0;font:600 clamp(22px,4vw,37px) "Songti SC",serif}small{color:#775f52}
+.stage{color:#49362b;display:flex;flex-direction:column}
+.message,.lyric{margin:0;display:grid;place-items:center;text-align:center;padding:12px 15px;min-height:52px}
+.message{font:600 clamp(18px,3vw,30px)/1.35 "Songti SC",serif}
+.lyric{font-size:clamp(15px,2.4vw,22px);letter-spacing:.07em;min-height:62px}
+.frame{position:relative;aspect-ratio:2/1;overflow:hidden}.frame img[hidden],.blessing[hidden]{display:none}.frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;backface-visibility:hidden}
+.frame{border-radius:12px}
+.blessing,.end-line{position:absolute;z-index:4;left:50%;transform:translateX(-50%);width:92%;margin:0;
+ color:#42271b;text-align:center;text-wrap:balance;pointer-events:none;
+ font:600 clamp(11px,2vw,24px)/1.3 "Kaiti SC",KaiTi,"Songti SC",serif;
+ text-shadow:0 1px 2px #fff4e4,0 0 4px #fff4e4,0 0 8px #fff4e4}
+.blessing{bottom:4%}
+.byline{display:block;font-size:.76em;margin-top:.24em;letter-spacing:.12em}
+.end-line{top:2%;font-size:clamp(10px,1.65vw,19px);white-space:pre-line}
+.end-line.end-love{top:auto;bottom:4%;font-size:clamp(17px,3.2vw,35px);letter-spacing:.13em}
+.stage:fullscreen{background:#f4ece2;padding-inline:clamp(0px,2vw,28px)}
+.scene-cue{min-height:1.4em;margin:10px 0 0;font-size:13px;color:#775f52}
+.stage:fullscreen{border-radius:0;justify-content:center}.stage:fullscreen .frame{max-height:calc(100dvh - 124px)}.stage:fullscreen .message,.stage:fullscreen .lyric{min-height:62px}
+.controls,.music{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}button,label{color:inherit;background:#fff9f0;border:1px solid #ddcbbd;border-radius:99px;padding:8px 15px;font:inherit;cursor:pointer}button.primary{background:#51362b;color:white;border-color:#51362b}
+input[type=range]{flex:1;min-width:100px;accent-color:#895943}input[type=file]{position:absolute;width:1px;height:1px;opacity:0}label:focus-within{outline:2px solid #754d39}
+.music{justify-content:space-between;font-size:13px}.strip{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:7px;margin-top:15px}.strip button{padding:0;overflow:hidden;border-radius:6px;opacity:.65}.strip [aria-current=true]{opacity:1;outline:2px solid #966146}.strip img{display:block;width:100%;aspect-ratio:2/1;object-fit:cover}
+@media(max-width:630px){.strip{grid-template-columns:repeat(6,1fr)}header{align-items:start;flex-direction:column;gap:4px}.message,.lyric{min-height:52px}}
+</style>
+<main><header><h1>__TITLE__</h1><small>__AUDIO_NAME__</small></header>
+<section class="stage" id="stage"><p class="message" id="message"></p><div class="frame" id="frame"><p class="blessing" id="blessing" hidden><span id="wish"></span><span class="byline" id="byline"></span></p><p class="end-line" id="end-note" hidden></p><p class="end-line end-love" id="end-love" hidden></p></div><p class="lyric" id="lyric"></p></section>
+<div class="controls"><button class="primary" id="play">▶ 播放</button><input id="seek" aria-label="播放进度" type="range" min="0" max="__DURATION__" step=".01" value="0"><small id="time">0:00</small><button id="full">全屏</button></div>
+<p id="cue" class="scene-cue">相册页与片尾都可通过缩略图跳转。</p><div class="strip" id="strip" aria-label="相册页"></div>
+<div class="music"><small id="status">__CAPTION_STATUS__</small><label>导入 LRC 歌词<input id="lrc" type="file" accept=".lrc,text/plain"></label></div>
+<audio id="audio" preload="metadata" src="__AUDIO__"></audio></main>
+<script>
+const project=__PROJECT__;
+const {sources,sketches,cues:initialCues,lines,wishes,closingNote,closingLove,starts,signature,duration,endingIndex}=project;
+let cues=initialCues;
+const $=id=>document.getElementById(id), audio=$('audio');
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let page=-1, request, activeDrawing, activePhoto, outgoingPhoto;
+const blessing=$('blessing');
+const drawings=sketches.map(src=>{
+ const drawing=new Image();drawing.src=src;drawing.alt='';drawing.hidden=true;
+ $('frame').append(drawing);
+ return drawing;
+});
+const pictures=sources.map((src,i)=>{
+ const img=new Image(); img.src=src;img.alt=i===endingIndex?'片尾照片':'相册第 '+(i+1)+' 页';img.hidden=true;$('frame').append(img);
+ const button=document.createElement('button');button.setAttribute('aria-label',i===endingIndex?'跳到全家福片尾':'跳到第 '+(i+1)+' 页');
+ const thumb=img.cloneNode();thumb.alt='';thumb.hidden=false;button.append(thumb);$('strip').append(button);
+ button.onclick=()=>{audio.currentTime=starts[i];render();};return img;
+});
+function drawTransition(index,t,d){
+ const elapsed=t-starts[index];
+ const length=(starts[index+1]||d)-starts[index];
+ const reduced=reducedMotion.matches;
+ const current=pictures[index], drawing=drawings[index];
+ const turning=index>0 && elapsed<Math.min(.95,length*.2) && !reduced;
+ const outgoing=turning?pictures[index-1]:null;
+ const hold=Math.min(5.4,length*.46), revealLength=Math.min(4.8,length*.39);
+ const reveal=drawing?clamp((elapsed-hold)/revealLength):1;
+ const eased=reveal*reveal*(3-2*reveal);
+ const edge=-22+144*eased;
+ const mask=reduced||reveal===1?'none':'linear-gradient(90deg,#000 '+(edge-15)+'%,transparent '+(edge+15)+'%)';
+ for(const img of [activeDrawing,activePhoto,outgoingPhoto]){
+  if(img && img!==current && img!==drawing && img!==outgoing)img.hidden=true;
+ }
+ activeDrawing=drawing;activePhoto=current;outgoingPhoto=outgoing;
+ if(drawing){drawing.hidden=reveal===1;drawing.style.zIndex=0;}
+ current.hidden=reveal===0;
+ current.style.zIndex=1;
+ current.style.opacity=reduced?eased:1;
+ current.style.maskImage=mask;
+ current.style.webkitMaskImage=mask;
+ current.style.transformOrigin='';
+ current.style.filter='';
+ const photoPhase=drawing?clamp((elapsed-hold-revealLength)/Math.max(1,length-hold-revealLength)):0;
+ const zoom=reduced?1:1+.08*Math.sin(Math.PI*Math.min(1,photoPhase))**2;
+ current.style.transform='scale('+zoom+')';
+ if(outgoing){
+  const turn=elapsed/Math.min(.95,length*.2);
+  const angle=-94*turn*turn*(3-2*turn);
+  outgoing.hidden=false;
+  outgoing.style.zIndex=2;
+  outgoing.style.opacity=1;
+  outgoing.style.maskImage='none';
+  outgoing.style.webkitMaskImage='none';
+  outgoing.style.transformOrigin='left center';
+  outgoing.style.transform='perspective(1100px) rotateY('+angle+'deg)';
+  outgoing.style.filter='brightness('+(1-.2*turn)+')';
+ }
+ drawWords(index,elapsed,eased,length,hold);
+}
+function clamp(value){return Math.max(0,Math.min(1,value));}
+function typeText(node,text,elapsed,duration){
+ const progress=clamp(elapsed/duration);
+ const count=reducedMotion.matches&&progress>0?text.length:Math.floor(text.length*progress);
+ const next=text.slice(0,count);
+ if(node.textContent!==next)node.textContent=next;
+}
+function drawWords(index,elapsed,reveal,length,hold){
+ const ending=index===endingIndex;
+ const note=$('end-note'), love=$('end-love'), byline=$('byline');
+ blessing.hidden=ending||reveal===1;
+ blessing.style.opacity=1-reveal;
+ note.hidden=!ending;
+ love.hidden=!ending||elapsed<length*.56;
+ if(ending){
+  typeText(note,closingNote,elapsed-length*.05,length*.42);
+  typeText(love,closingLove,elapsed-length*.56,length*.15);
+ }else{
+  const delay=index===0?.18:Math.min(.95,hold*.2), typing=Math.min(3,hold*.60);
+  typeText($('wish'),wishes[index],elapsed-delay,typing);
+  typeText(byline,wishes[index]?signature:'',elapsed-delay-typing,Math.min(.65,hold*.15));
+ }
+}
+function time(t){return Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');}
+function render(){
+ const t=audio.currentTime,d=duration;
+ const index=starts.findLastIndex(start=>start<=t);
+ if(index!==page){
+  pictures.forEach((image,i)=>{image.setAttribute('aria-hidden',String(i!==index));$('strip').children[i].setAttribute('aria-current',String(i===index));});
+  $('message').textContent=lines[index]||''; page=index;
+ }
+ drawTransition(index,t,d);
+ $('lyric').textContent=cues.findLast(cue=>cue[0]<=t&&t<cue[1])?.[2]||'';
+ $('seek').value=t;$('time').textContent=time(t)+' / '+time(d);
+}
+function tick(){render();if(!audio.paused)request=requestAnimationFrame(tick);}
+audio.onplay=()=>{cancelAnimationFrame(request);$('play').textContent='Ⅱ 暂停';tick();};
+audio.onpause=()=>{cancelAnimationFrame(request);$('play').textContent=audio.ended?'↻ 重播':'▶ 播放';render();};
+audio.onended=()=>{$('play').textContent='↻ 重播';render();};
+audio.onloadedmetadata=()=>{$('seek').max=audio.duration;render();};
+audio.onseeked=render;
+$('play').onclick=()=>{if(audio.paused){if(audio.ended)audio.currentTime=0;audio.play().catch(()=>$('status').textContent='音频播放失败，请用浏览器重新打开预览。');}else audio.pause();};
+$('seek').oninput=e=>{audio.currentTime=Number(e.target.value);render();};
+$('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('stage').requestFullscreen();}catch{$('status').textContent='当前浏览器无法进入全屏。';}};
+$('lrc').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ const content=await file.text(),offset=Number(content.match(/\[offset:([+-]?\d+)\]/i)?.[1]||0)/1000;
+ const rows=content.split(/\r?\n/).flatMap(line=>{
+  const tags=[...line.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+  const lyric=line.replace(/\[\d+:\d+(?:\.\d+)?\]/g,'').trim();
+  return tags.map(tag=>[Math.max(0,Number(tag[1])*60+Number(tag[2])+offset),0,lyric]);
+ }).sort((a,b)=>a[0]-b[0]);
+ if(!rows.length){$('status').textContent='这份文件没有可用的 LRC 时间戳。';return;}
+ rows.forEach((row,i)=>row[1]=rows[i+1]?.[0]??duration);
+ cues=rows;$('status').textContent='已载入 '+file.name;render();
+};
+reducedMotion.addEventListener('change',render);
+render();
+</script></html>
