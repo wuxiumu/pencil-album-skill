@@ -2,6 +2,12 @@
 
 在 Mac 上把照片做成可播放的 HTML 相册。彩铅画慢慢显出原照，祝福逐字出现。看过效果后，再导出 1080p MP4。
 
+## 视频号演示
+
+[在微信视频号观看相册演示](<https://channels.weixin.qq.com/mobile/commonFinderJsApi.html?api=openFinderView&extInfo=%7B%22action%22%3A%22openFinderFeed%22%2C%22feedID%22%3A%22export%2FUzFfBgAAxLGDTFlUaW33kszT4DCaIuyDTAgslSZsqCco5b6ucVGA-iKwng%22%2C%22notGetReleatedList%22%3A1%2C%22shareScene%22%3A64%2C%22commentScene%22%3A64%2C%22reportExtraInfo%22%3A%22%7B%5C%22sys_scene%5C%22%3A1%7D%22%2C%22popWebView%22%3A1%2C%22feedEnterActionType%22%3A0%7D>)，也可以用微信扫描下方二维码。
+
+<img src="docs/wechat-channels-qr.png" width="280" alt="微信视频号相册演示二维码">
+
 ## 1. 安装依赖
 
 用 Homebrew 安装 Python 和 FFmpeg，再创建虚拟环境。
